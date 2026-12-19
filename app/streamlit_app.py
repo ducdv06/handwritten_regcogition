@@ -1088,7 +1088,7 @@ def main() -> None:
 
         with sub_t2:
             for title, fname in [
-                ("Ma trận nhầm lẫn ký tự (Test Set)", "crnn_bilstm_test_greedy_confusion_matrix.png"),
+                ("Ma trận nhầm lẫn ký tự — Beam Search k=5 (Test Set)", "crnn_bilstm_test_beam_search_confusion_matrix.png"),
                 ("So sánh trực quan tiền xử lý & Augmentation", "preprocessing_comparison.png"),
                 ("Sơ đồ cơ chế CRNN + BiLSTM + CTC", "diagram_crnn_ctc_walkthrough.png"),
                 ("Sơ đồ luồng hoạt động 6 bước của hệ thống", "diagram_system_pipeline.png"),

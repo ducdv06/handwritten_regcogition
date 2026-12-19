@@ -442,7 +442,7 @@ class ImagePreprocessor:
         gray = to_grayscale(raw_img)
         stages: Dict[str, np.ndarray] = {"original": raw_img, "grayscale": gray}
 
-        if self.config.invert_if_dark_bg and estimate_background_value(gray) < 100:
+        if self.config.invert_if_dark_bg and estimate_background_value(gray) < 120:
             gray = 255 - gray
 
         proc = gray

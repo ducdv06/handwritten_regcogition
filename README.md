@@ -1,17 +1,20 @@
 # Vietnamese Handwritten Text Recognition System (Line-level HTR)
 
-Hệ thống nhận dạng chữ viết tay tiếng Việt có dấu cấp độ dòng (**Line-level Handwritten Text Recognition**) hoàn chỉnh bằng **PyTorch**, xây dựng trên kiến trúc nền tảng **CRNN + BiLSTM + CTC**, kèm pipeline phân tích dữ liệu (EDA), tiền xử lý ảnh bảo toàn dấu tiếng Việt, thực nghiệm đối chứng kiến trúc, nghiên cứu **TrOCR**, và ứng dụng Web Demo bằng **Streamlit**.
+Hệ thống nhận dạng chữ viết tay tiếng Việt có dấu (**Vietnamese Handwritten Text Recognition**) hoàn chỉnh bằng **PyTorch**, kết hợp hai nhánh kiến trúc chính: mô hình nền tảng tự huấn luyện từ đầu **CRNN + BiLSTM + CTC** và mô hình nâng cao **VietOCR Fine-tuned (VGG19-BN + Transformer, Mixed Replay)** — đi kèm pipeline phân tích dữ liệu (EDA), tiền xử lý ảnh bảo toàn dấu tiếng Việt, tự động tách nhiều dòng & xử lý ảnh nền tối (Dark Mode), thực nghiệm đối chứng 8 cấu hình mô hình (bao gồm **TrOCR**), cơ chế học thêm chống quên chữ cũ (**Incremental Fine-tuning với Experience Replay**) và ứng dụng Web Demo bằng **Streamlit** tích hợp **Bảng viết tay trực tiếp (HTML5 Canvas)**.
 
 ---
 
 ## 1. Tổng quan Dự án & Kết quả Nổi bật
 
-- **Bài toán:** Chuyển ảnh chụp/scan một dòng chữ viết tay tiếng Việt thành chuỗi văn bản chuẩn **Unicode NFC** đầy đủ chữ hoa/thường, dấu phụ (`ă, â, đ, ê, ô, ơ, ư`), dấu thanh (`sắc, huyền, hỏi, ngã, nặng`) và dấu câu.
-- **Mô hình tốt nhất:** **CRNN + BiLSTM + CTC** (`8,525,409` tham số) huấn luyện từ đầu trong `25 epochs` trên GPU **NVIDIA GeForce GTX 1650 (4 GB VRAM)**.
-- **Hiệu năng kiểm chứng trên tập Test chính thức (201 dòng chưa từng thấy):**
-  - **Greedy Decoding:** **CER = `6.67%`** | **WER = `19.30%`** | **Exact Line Accuracy = `23.38%`** | Tốc độ **`15.7 ms/dòng`**.
-  - **CTC Prefix Beam Search (`beam_width = 5`):** **CER = `6.58%`** | **WER = `18.93%`** | **Exact Line Accuracy = `23.88%`** | Tốc độ **`26.7 ms/dòng`**.
-  - **Độ bền vững dấu tiếng Việt:** CER sau khi bỏ dấu là `5.51%`, tức toàn bộ hệ thống dấu phụ + 5 thanh điệu tiếng Việt chỉ làm tăng thêm **`1.07%` CER**.
+- **Bài toán:** Chuyển ảnh chụp/scan một dòng (hoặc nhiều dòng qua bộ tách dòng tự động) chữ viết tay và văn bản tiếng Việt thành chuỗi văn bản chuẩn **Unicode NFC** đầy đủ chữ hoa/thường, dấu phụ (`ă, â, đ, ê, ô, ơ, ư`), dấu thanh (`sắc, huyền, hỏi, ngã, nặng`) và dấu câu.
+- **Hai mô hình chủ lực (huấn luyện trên GPU NVIDIA GeForce GTX 1650 — 4 GB VRAM):**
+  1. **CRNN + BiLSTM + CTC (tự huấn luyện từ đầu, `8,525,409` tham số, `25 epochs`):** Đạt độ chính xác cao nhất trên tập Test sạch và tốc độ siêu nhanh.
+     - **Greedy Decoding:** **CER = `6.67%`** | **WER = `19.30%`** | **Exact Line Accuracy = `23.38%`** | Tốc độ **`15.7 ms/dòng`**.
+     - **CTC Prefix Beam Search (`beam_width = 5`):** **CER = `6.58%`** | **WER = `18.93%`** | **Exact Line Accuracy = `23.88%`** | Tốc độ **`26.7 ms/dòng`**.
+     - **Độ bền vững dấu tiếng Việt:** CER sau khi bỏ dấu là `5.51%`, tức toàn bộ hệ thống dấu phụ + 5 thanh điệu tiếng Việt chỉ làm tăng thêm **`1.07%` CER**.
+  2. **VietOCR Handwriting Fine-tuned (Mixed Replay, `37,650,217` tham số, `8 epochs`):** Tinh chỉnh từ checkpoint pretrained 60k dòng (`vudang449/vietocr-vietnamese-handwriting`) bằng chiến lược trộn 6,325 dòng viết tay thật (kèm giả lập vở kẻ, bút bi xanh, ánh sáng) + 2,500 dòng chữ đánh máy (17 font tiếng Việt).
+     - **Tập Test chữ viết tay thật (201 dòng):** giảm lỗi từ `12.41%` → **`9.47%` CER**, `33.33%` → **`23.49%` WER**, tăng gấp đôi **Exact Line Accuracy** từ `8.96%` → **`17.91%`** (`660.2 ms/dòng`).
+     - **Khả năng đa miền ngoài thực tế:** giữ vững **`1.17%` CER** (~99% chính xác) trên bộ kiểm thử chữ đánh máy 17 font, **`0.00%` CER** trên ảnh 3 dòng nền tối (Dark Mode) và đọc chuẩn nét viết chuột trên Bảng viết tay web.
 
 ---
 
@@ -48,54 +51,65 @@ Hệ thống nhận dạng chữ viết tay tiếng Việt có dấu cấp độ
 
 ```text
 D:\handwritten regcogition\
+├── .streamlit/
+│   └── config.toml                   # Cấu hình giao diện sáng sạch cho Streamlit
 ├── app/
-│   └── streamlit_app.py              # Giao diện Web Demo tiếng Việt
+│   ├── streamlit_app.py              # Giao diện Web Demo tiếng Việt (3 tab, đa Engine, học thêm)
+│   └── writing_pad.py                # Component Bảng viết tay trực tiếp (HTML5 Canvas, st.components.v2)
 ├── configs/
-│   └── config.yaml                   # Cấu hình tập trung cho toàn hệ thống
+│   ├── config.yaml                   # Cấu hình tập trung cho toàn hệ thống CRNN & dữ liệu
+│   └── vietocr_vgg_transformer.yml   # Cấu hình ngoại tuyến cho VietOCR (VGG19-BN + Transformer)
 ├── data/
 │   ├── raw/                          # Bản sao cục bộ Arrow (không commit)
 │   ├── processed/                    # Thư mục tạm xử lý cục bộ (không commit)
-│   └── metadata/                     # dataset_info.json, splits.json, eda_summary.json, char_frequency.csv
+│   ├── metadata/                     # dataset_info.json, splits.json, eda_summary.json, char_frequency.csv
+│   └── user_feedback/                # Kho ảnh + manifest.jsonl người dùng chỉnh sửa để học thêm
 ├── models/
-│   ├── crnn/                         # Mô hình chính: CRNN + BiLSTM + CTC
-│   │   ├── best_model.pth            # Trọng số tốt nhất theo Val CER
-│   │   ├── last_checkpoint.pth       # Checkpoint đầy đủ để Resume Training
-│   │   ├── vocab.json                # Từ điển 161 lớp (BLANK=0 + 160 ký tự NFC)
-│   │   ├── config.json               # Bản sao cấu hình lúc huấn luyện
-│   │   └── training_history.json     # Lịch sử Train/Val Loss, CER, WER từng epoch
+│   ├── crnn/                         # Mô hình chính: CRNN + BiLSTM + CTC (best_model.pth, vocab.json, ...)
 │   ├── cnn_ctc/                      # Mô hình đối chứng 1: CNN + CTC (không RNN)
-│   └── crnn_unilstm/                 # Mô hình đối chứng 2: CRNN + LSTM 1 chiều + CTC
+│   ├── crnn_unilstm/                 # Mô hình đối chứng 2: CRNN + LSTM 1 chiều + CTC
+│   ├── vietocr_finetuned/            # VietOCR Handwriting Fine-tuned Mixed Replay (best_vietocr.pth)
+│   ├── vietocr_handwriting_onnx/     # VietOCR Handwriting gốc đóng gói ONNX FP16 (chạy CPU)
+│   └── vietocr_adapted/              # Bản VietOCR đã học thêm từ kho mẫu người dùng (Experience Replay)
 ├── notebooks/
 │   ├── 01_data_exploration.ipynb     # Notebook EDA trực quan
 │   ├── 02_preprocessing.ipynb        # Notebook so sánh tiền xử lý & mã hóa NFC/CTC
 │   └── 03_model_experiments.ipynb    # Notebook tổng hợp kết quả & suy luận mẫu
 ├── outputs/
-│   ├── logs/                         # File log chi tiết các giai đoạn
-│   ├── plots/                        # Biểu đồ EDA, tiền xử lý, loss/CER, confusion matrix, so sánh mô hình
-│   └── predictions/                  # Báo cáo JSON/CSV đánh giá & bảng model_comparison.csv
+│   ├── logs/                         # File log chi tiết các giai đoạn huấn luyện & fine-tune
+│   ├── plots/                        # Biểu đồ EDA, tiền xử lý, loss/CER, confusion matrix, demo UI
+│   └── predictions/                  # Báo cáo JSON/CSV đánh giá & bảng model_comparison.csv (8 mô hình)
+├── reports/
+│   ├── Bao_cao_Vietnamese_HTR_EPU.docx
+│   └── Bao_cao_Vietnamese_HTR_EPU.pdf
 ├── src/
 │   ├── utils.py                      # Config, logging, seed, JSON helpers
 │   ├── data/
 │   │   ├── download.py               # Tải, kiểm tra ảnh lỗi/trùng lặp, chia splits
 │   │   ├── eda.py                    # Thống kê, phân tích dấu tiếng Việt, kiểm tra CTC
 │   │   ├── dataset.py                # PyTorch Dataset (VietHTRLineDataset)
-│   │   └── dataloader.py             # BucketBatchSampler + Dynamic Width Padding Collate
+│   │   ├── dataloader.py             # BucketBatchSampler + Dynamic Width Padding Collate
+│   │   └── feedback_store.py         # Lưu/sửa/xóa kho mẫu người dùng chỉnh sửa (Human-in-the-Loop)
 │   ├── preprocessing/
-│   │   └── preprocessing.py          # Đọc ảnh, Grayscale, Denoise, Crop, Deskew, Resize/Pad, Augment
+│   │   ├── preprocessing.py          # Đọc ảnh, RGBA, đảo nền tối, Denoise, Crop, Deskew, Resize/Pad, Augment
+│   │   └── line_segmenter.py         # Tự động tách nhiều dòng chữ bằng hình chiếu ngang & gộp dấu rời
 │   ├── text/
 │   │   └── text_encoder.py           # Unicode NFC, Vocab JSON, Encode, Greedy & Prefix Beam Search
 │   ├── models/
 │   │   ├── crnn.py                   # Kiến trúc CRNN (hỗ trợ bilstm / lstm / none)
 │   │   ├── model_loader.py           # Lưu & nạp mô hình đồng nhất cho inference
-│   │   └── trocr_experiment.py       # Nghiên cứu & đánh giá TrOCR (Mục 10)
+│   │   └── trocr_experiment.py       # Nghiên cứu & đánh giá TrOCR (Zero-shot & khả thi VRAM)
 │   ├── training/
 │   │   ├── loss.py                   # CTCLossWrapper an toàn FP32 + kiểm tra độ dài
 │   │   ├── trainer.py                # Vòng lặp train/val, Early Stopping, Resume, vẽ biểu đồ
-│   │   └── train.py                  # CLI huấn luyện chính
+│   │   ├── train.py                  # CLI huấn luyện CRNN chính
+│   │   ├── finetune_vietocr.py       # Fine-tune VietOCR Mixed Replay (6,325 thật + 2,500 chữ in)
+│   │   └── incremental_train.py      # Học thêm chống quên (Experience Replay) cho CRNN & VietOCR
 │   ├── evaluation/
 │   │   └── evaluation.py             # CER, WER, phân tích lỗi dấu tiếng Việt, Confusion Matrix
 │   └── inference/
-│       └── predict.py                # Pipeline suy luận ảnh mới
+│       ├── predict.py                # Pipeline suy luận CRNN + tự động đảo màu Dark Mode
+│       └── vietocr_engine.py         # Engine suy luận VietOCR Fine-tuned, ONNX Handwriting & General
 ├── main.py                           # CLI điều phối thống nhất toàn dự án
 ├── requirements.txt
 └── README.md
@@ -117,6 +131,9 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 
 # 2. Cài các thư viện còn lại
 pip install -r requirements.txt
+
+# 3. Cài VietOCR (giữ nguyên PyTorch 2.x và Pillow 10+ mới nhất)
+pip install --no-deps vietocr
 ```
 
 ### 4.2. Các lệnh chạy toàn bộ Pipeline qua `main.py`
@@ -137,6 +154,13 @@ python main.py vocab
 python main.py train --epochs 25
 python main.py train --resume models/crnn/last_checkpoint.pth --epochs 35
 
+# Fine-tune VietOCR Handwriting (Mixed Replay — 8 epochs)
+python -m src.training.finetune_vietocr --epochs 8
+
+# Học thêm từ kho mẫu người dùng đã chỉnh sửa (Experience Replay)
+python main.py adapt --engine vietocr --epochs 6
+python main.py adapt --engine crnn --epochs 8
+
 # Giai đoạn 6: Đánh giá trên tập Test bằng Greedy hoặc Prefix Beam Search
 python main.py eval --model-dir models/crnn --split test --decode greedy
 python main.py eval --model-dir models/crnn --split test --decode beam_search --beam-width 5
@@ -153,7 +177,7 @@ python main.py app
 
 ## 5. Kết quả Thực nghiệm & Phân tích Lỗi
 
-### 5.1. Bảng Tổng hợp So sánh Mô hình trên Tập Test (201 dòng)
+### 5.1. Bảng Tổng hợp So sánh 8 Cấu hình Mô hình trên Tập Test (201 dòng)
 
 | Model | Test CER | Test WER | Exact Line Acc | Inference (ms/dòng) | Training Time (GTX 1650) | Parameters |
 |---|---:|---:|---:|---:|---:|---:|
@@ -162,6 +186,9 @@ python main.py app
 | **CRNN + BiLSTM + CTC (Greedy, 25 ep)** | 6.67% | 19.30% | 23.38% | **15.67 ms** | 75.9 phút | 8,525,409 |
 | **CRNN + BiLSTM + CTC (Beam k=5, 25 ep)** | **6.58%** | **18.93%** | **23.88%** | 26.68 ms | 75.9 phút | 8,525,409 |
 | **TrOCR-Small (Pretrained Zero-shot)** | 65.90% | 107.78% | 0.00% | 170.24 ms | 0 phút *(FT ~86p/ep)* | 61,596,672 |
+| **VietOCR General (`vgg_transformer`, Zero-shot)** | 26.88% | 60.51% | 0.00% | 552.60 ms | Pretrained (chuyên chữ in) | ~37.65M (PyTorch) |
+| **VietOCR Handwriting (Pretrained 60k dòng, ONNX)** | 12.41% | 33.33% | 8.96% | 612.00 ms | Pretrained (ONNX FP16) | ~37.65M (ONNX) |
+| **VietOCR Handwriting Fine-tuned (Mixed Replay, 8 ep)** | 9.47% | 23.49% | 17.91% | 660.20 ms | ~89 phút GPU (8 ep) | 37,650,217 |
 
 *(Tại cùng mốc Epoch 15 trên tập Validation: `CNN+CTC = 6.91% CER`, `CRNN+UniLSTM = 6.53% CER`, `CRNN+BiLSTM = 4.78% CER` — chứng minh ngữ cảnh hai chiều của BiLSTM đóng góp bước nhảy chất lượng lớn nhất.)*
 
@@ -226,7 +253,7 @@ Sau khi chuyển Feature Map `(B, 512, 1, T)` thành chuỗi `T` vector theo chi
 
 ## 7. Giới hạn Hiện tại & Hướng Phát triển
 
-1. **Phạm vi nhận dạng:** Hệ thống hiện giải quyết bài toán **Line-level HTR** (nhận dạng từng dòng đã cắt sẵn). Để đọc cả trang tài liệu nhiều dòng, cần ghép thêm bước phát hiện & cắt dòng chữ (**Text Line Detection**, ví dụ CRAFT / DBNet / YOLO-Line) ở phía trước.
+1. **Giới hạn của bộ tách dòng bằng hình chiếu ngang:** Hệ thống đã tích hợp tự động tách nhiều dòng (`src/preprocessing/line_segmenter.py`, kèm gộp dải dấu tiếng Việt rời `< 42% H`) hoạt động rất tốt trên ảnh văn bản ngay ngắn, ảnh chụp màn hình và vở kẻ ngang. Để xử lý cả trang tài liệu chụp nghiêng > 15°, các dòng viết uốn lượn chạm nhau hoặc bố cục nhiều cột/bảng biểu, cần thay bằng mô hình phát hiện vùng chữ học sâu (**Text Line Detection** như CRAFT / DBNet / YOLO).
 2. **Giới hạn phần cứng đối với TrOCR:** Thử nghiệm thực tế cho thấy `microsoft/trocr-small-handwritten` (61.6M tham số) có tokenizer hỗ trợ đầy đủ tiếng Việt nhưng cần ~`86 phút/epoch` ở FP32 trên GTX 1650 (4 GB VRAM), còn `trocr-base` (334M tham số) vượt quá 4 GB VRAM. Ngoài ra, bộ mã hóa ảnh vuông `384×384` của TrOCR bất lợi với dòng chữ viết tay dài tỷ lệ `13:1–20:1`. Khuyến nghị dùng script `src/models/trocr_experiment.py --mode finetune` trên GPU ≥ 12–16 GB VRAM (Google Colab T4 / Kaggle P100) với kiến trúc hỗ trợ độ phân giải chữ nhật hoặc kết hợp **VietOCR / PARSeq**.
 3. **Thiếu mô hình ngôn ngữ (Language Model) khi giải mã:** Hiện Prefix Beam Search giải mã thuần thị giác (không dùng từ điển/LM tiếng Việt). Tích hợp **KenLM (n-gram tiếng Việt)** hoặc bước hậu xử lý sửa lỗi chính tả tiếng Việt nhẹ (chỉ can thiệp ở vùng độ tự tin thấp) sẽ giảm mạnh nhóm lỗi sai dấu `22.45%` (`"chút/chứt"`, `"Nâng/Nàng"`, `"Trịnh/Trinh"`) và lỗi dính khoảng trắng.
 4. **Mở rộng quy mô dữ liệu:** Khi được cấp quyền `5CD-AI/VietHTR-Line` (~60,247 dòng), chỉ cần cập nhật `dataset_name` trong `configs/config.yaml` để huấn luyện lại với dữ liệu lớn gấp ~8.5 lần nhằm nâng cao khả năng tổng quát hóa trước các nét chữ ngoáy chưa từng thấy.
